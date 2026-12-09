@@ -18,39 +18,71 @@ namespace TBS.Application.Services
         private readonly IUnitOfWork _unitOfWork;
         private readonly IMapper _mapper;
         private readonly ICurrentUserService _currentUserService;
-        public PaymentService(IUnitOfWork unitOfWork, IMapper mapper, ICurrentUserService currentUserService)
+        private readonly IPaymentGatewayService _paymentGatewayService;
+        public PaymentService(IUnitOfWork unitOfWork, IMapper mapper, ICurrentUserService currentUserService, IPaymentGatewayService paymentGatewayService)
         {
             _unitOfWork = unitOfWork;
             _mapper = mapper;
             _currentUserService = currentUserService;
+            _paymentGatewayService = paymentGatewayService;
         }
 
         public async Task<PaymentDto> CreateHotelBookingPaymentAsync(CreateHotelBookingPaymentDto dto, CancellationToken cancellationToken = default)
         {
-           
             var userId = _currentUserService.UserId;
             if (userId == Guid.Empty)
                 throw new BadRequestException("İstifadəçi ID-si tapılmadı.");
-            var hotelBooking = await _unitOfWork.HotelBookingRepository.GetByIdAsync(dto.HotelBookingId,cancellationToken);
-            
+
+            var hotelBooking = await _unitOfWork.HotelBookingRepository.GetByIdAsync(dto.HotelBookingId, cancellationToken);
             if (hotelBooking == null)
                 throw new NotFoundException("Otel rezervasiya tapılmadı.");
-           
+
             if (hotelBooking.ApplicationUserId != userId)
                 throw new ForbiddenException("Bu rezervasiya üçün ödəniş etmək icazəniz yoxdur.");
+
             if (hotelBooking.Status != BookingStatus.Pending)
                 throw new BadRequestException("Yalnız gözləmədə olan (Pending) rezervasiyalar üçün ödəniş edilə bilər");
-            if(hotelBooking.TotalPrice != dto.Amount)
+
+            if (hotelBooking.TotalPrice != dto.Amount)
                 throw new BadRequestException("Ödənilən məbləğ bronun ümumi qiyməti ilə üst-üstə düşmür.");
-            
+
+            if (!Enum.TryParse<PaymentMethod>(dto.PaymentMethod, ignoreCase: true, out var paymentMethod))
+                throw new BadRequestException("Yanlış ödəniş metodu göndərilib.");
+
+            if (!Enum.TryParse<Currency>(dto.Currency, ignoreCase: true, out var currency))
+                throw new BadRequestException("Yanlış valyuta göndərilib.");
+
             var payment = _mapper.Map<Payment>(dto);
             payment.HotelBookingId = dto.HotelBookingId;
+            payment.PaymentMethod = paymentMethod;
+            payment.Currency = currency;
             payment.PaymentDate = DateTime.UtcNow;
-            payment.Status = PaymentStatus.Paid;
-            hotelBooking.Status = BookingStatus.Confirmed;
+
+            var paymentRequest = new PaymentGatewayRequest(
+                payment.PaymentMethod,
+                payment.Currency,
+                dto.Amount,
+                hotelBooking.Id.ToString()
+            );
+
+            var paymentResult = await _paymentGatewayService.CreatePaymentAsync(paymentRequest, cancellationToken);
+            if (!paymentResult.IsSuccess)
+                throw new BadRequestException($"Ödəniş uğursuz oldu. Səbəb: {paymentResult.ErrorMessage}");
+
+            payment.Status = paymentResult.InitialStatus;
+            payment.Provider = paymentResult.Provider;
+            payment.ProviderTransactionId = paymentResult.ProviderTransactionId;
+
             await _unitOfWork.PaymentRepository.AddAsync(payment);
-             _unitOfWork.HotelBookingRepository.Update(hotelBooking);
+
+            if (payment.Status == PaymentStatus.Paid)
+            {
+                hotelBooking.Status = BookingStatus.Confirmed;
+                _unitOfWork.HotelBookingRepository.Update(hotelBooking);
+            }
+
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+
             return _mapper.Map<PaymentDto>(payment);
         }
         public async Task<PaymentDto> CreateFlightBookingPaymentAsync(CreateFlightBookingPaymentDto dto, CancellationToken cancellationToken = default)
@@ -66,17 +98,48 @@ namespace TBS.Application.Services
            
             if (flightBooking.ApplicationUserId != userId)
                 throw new ForbiddenException("Bu rezervasiya üçün ödəniş etmək icazəniz yoxdur.");
+
             if (flightBooking.Status != BookingStatus.Pending)
                 throw new BadRequestException("Yalnız gözləmədə olan (Pending) rezervasiyalar üçün ödəniş edilə bilər");
+
             if (flightBooking.TotalPrice != dto.Amount)
                 throw new BadRequestException("Ödənilən məbləğ bronun ümumi qiyməti ilə üst-üstə düşmür.");
-            flightBooking.Status = BookingStatus.Confirmed;
+
+            if(!Enum.TryParse<PaymentMethod>(dto.PaymentMethod,ignoreCase:true,out var paymentMethod))
+                throw new BadRequestException("Yanlış ödəniş metodu göndərilib.");
+
+            if(!Enum.TryParse<Currency>(dto.Currency,ignoreCase:true,out var currency))
+                throw new BadRequestException("Yanlış valyuta göndərilib.");
+
             var payment = _mapper.Map<Payment>(dto);
             payment.FlightBookingId = dto.FlightBookingId;
             payment.PaymentDate = DateTime.UtcNow;
-            payment.Status = PaymentStatus.Paid;
+            payment.Currency = currency;
+            payment.PaymentMethod = paymentMethod;
+
+            var paymentRequest=new PaymentGatewayRequest(
+                payment.PaymentMethod,
+                payment.Currency,
+                dto.Amount,
+                flightBooking.Id.ToString()
+            );
+
+            var paymentResult=await _paymentGatewayService.CreatePaymentAsync(paymentRequest, cancellationToken);
+            if(!paymentResult.IsSuccess)
+                throw new BadRequestException($"Ödəniş uğursuz oldu. Səbəb: {paymentResult.ErrorMessage}");
+
+            payment.Provider = paymentResult.Provider;
+            payment.ProviderTransactionId = paymentResult.ProviderTransactionId;
+            payment.Status = paymentResult.InitialStatus;
+
             await _unitOfWork.PaymentRepository.AddAsync(payment);
-            _unitOfWork.FlightBookingRepository.Update(flightBooking);
+
+            if(payment.Status == PaymentStatus.Paid)
+            {
+                flightBooking.Status = BookingStatus.Confirmed;
+                _unitOfWork.FlightBookingRepository.Update(flightBooking);
+            }
+           
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return _mapper.Map<PaymentDto>(payment);
         }

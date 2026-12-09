@@ -80,7 +80,7 @@ namespace TBS.Infrastructure
             services.AddScoped<IReviewRepository, ReviewRepository>();
             services.AddScoped<IEmailService, EmailService>();
             services.AddScoped<IRoomImageRepository, RoomImageRepository>();
-
+            services.AddScoped<IPaymentGatewayService, SimulatedPaymentGatewayService>();
             services.AddHttpContextAccessor();
             services.AddScoped<ICurrentUserService, CurrentUserService>();
             services.AddScoped<IAppDbContext>(provider => provider.GetRequiredService<AppDbContext>());
