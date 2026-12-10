@@ -45,7 +45,7 @@ namespace TBS.Application.Profiles
 
             CreateMap<RoomImage, RoomImageDto>();
 
-            CreateMap<Review, ReviewDto>();
+            
 
             CreateMap<HotelAmenity,HotelAmenityDto>();
 

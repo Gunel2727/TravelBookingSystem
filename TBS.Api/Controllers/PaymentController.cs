@@ -68,6 +68,14 @@ namespace TBS.Api.Controllers
         }
 
 
+        [HttpPost("webhook")]
+        public async Task<IActionResult> HandleWebhook([FromBody] PaymentWebhookDto dto, CancellationToken cancellationToken)
+        {
+            var payment = await _paymentService.HandleWebhookAsync(dto, cancellationToken);
+           
+            return Ok(ResponseModel<PaymentDto>.Ok(payment));
+        }
+        
 
     }
 }

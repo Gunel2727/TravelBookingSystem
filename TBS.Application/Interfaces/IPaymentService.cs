@@ -15,6 +15,7 @@ namespace TBS.Application.Interfaces
         Task<PaymentDto> CreateFlightBookingPaymentAsync(CreateFlightBookingPaymentDto dto, CancellationToken cancellationToken = default);
         Task<PaymentDto> UpdateAsync(Guid id, UpdatePaymentDto dto, CancellationToken cancellationToken = default);
         Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
+        Task<PaymentDto?> HandleWebhookAsync(PaymentWebhookDto dto, CancellationToken cancellationToken = default);
 
     }
 }

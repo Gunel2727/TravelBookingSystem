@@ -32,5 +32,13 @@ namespace TBS.Infrastructure.Repositories
                 .Include(p => p.HotelBooking)
                 .ToListAsync(cancellationToken);
         }
+
+        public async Task<Payment?> GetByProviderTransactionIdAsync(string providerTransactionId, CancellationToken cancellationToken = default)
+        {
+           return await _context.Payments
+                .Include(p => p.FlightBooking)
+                .Include(p => p.HotelBooking)
+                .FirstOrDefaultAsync(p => p.ProviderTransactionId == providerTransactionId, cancellationToken);
+        }
     }
 }

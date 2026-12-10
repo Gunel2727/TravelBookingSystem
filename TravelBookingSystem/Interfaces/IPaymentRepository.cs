@@ -9,5 +9,6 @@ namespace TBS.Domain.Interfaces
 {
     public interface IPaymentRepository:IGenericRepository<Payment>
     {
+        Task<Payment?> GetByProviderTransactionIdAsync(string providerTransactionId, CancellationToken cancellationToken=default);
     }
 }

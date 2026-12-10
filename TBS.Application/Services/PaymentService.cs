@@ -178,5 +178,42 @@ namespace TBS.Application.Services
             return _mapper.Map<PaymentDto>(payment);
 
         }
+
+        public async Task<PaymentDto?> HandleWebhookAsync(PaymentWebhookDto dto, CancellationToken cancellationToken = default)
+        {
+            var payment=await _unitOfWork.PaymentRepository.GetByProviderTransactionIdAsync(dto.ProviderTransactionId, cancellationToken);
+            if (payment == null)
+                throw new NotFoundException(ErrorMessages.PaymentNotFound);
+            
+            if (payment.Status== PaymentStatus.Paid)
+                return _mapper.Map<PaymentDto>(payment);
+
+
+            if (dto.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase))
+            {
+                payment.Status = PaymentStatus.Paid;
+                if (payment.FlightBooking != null)
+                {
+                    payment.FlightBooking.Status = BookingStatus.Confirmed;
+                    _unitOfWork.FlightBookingRepository.Update(payment.FlightBooking);
+                }
+                if (payment.HotelBooking != null)
+                {
+                    payment.HotelBooking.Status = BookingStatus.Confirmed;
+                    _unitOfWork.HotelBookingRepository.Update(payment.HotelBooking);
+                }
+            }
+            else if (dto.Status.Equals("Failed", StringComparison.OrdinalIgnoreCase))
+            {
+                payment.Status = PaymentStatus.Failed;
+            }
+            else
+            {
+                throw new BadRequestException("Yanlış status göndərilib.");
+            }
+            
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return _mapper.Map<PaymentDto>(payment);
+        }
     }
 }
